@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Gaurav-Gosain/tuios/internal/gitstate"
 	"github.com/Gaurav-Gosain/tuios/internal/jsonx"
@@ -46,22 +48,24 @@ type herdrTab struct {
 }
 
 type herdrPaneInfo struct {
-	PaneID        string             `json:"pane_id"`
-	TerminalID    string             `json:"terminal_id"`
-	WorkspaceID   string             `json:"workspace_id"`
-	TabID         string             `json:"tab_id"`
-	Focused       bool               `json:"focused"`
-	Cwd           string             `json:"cwd,omitempty"`
-	ForegroundCwd string             `json:"foreground_cwd,omitempty"`
-	Label         string             `json:"label,omitempty"`
-	Agent         string             `json:"agent,omitempty"`
-	Title         string             `json:"title,omitempty"`
-	TerminalTitle string             `json:"terminal_title,omitempty"`
-	AgentStatus   string             `json:"agent_status"`
-	Tokens        map[string]string  `json:"tokens,omitempty"`
-	AgentSession  *herdrAgentSession `json:"agent_session,omitempty"`
-	Scroll        *herdrScroll       `json:"scroll,omitempty"`
-	Revision      uint64             `json:"revision"`
+	PaneID                string             `json:"pane_id"`
+	TerminalID            string             `json:"terminal_id"`
+	WorkspaceID           string             `json:"workspace_id"`
+	TabID                 string             `json:"tab_id"`
+	Focused               bool               `json:"focused"`
+	Cwd                   string             `json:"cwd,omitempty"`
+	ForegroundCwd         string             `json:"foreground_cwd,omitempty"`
+	Label                 string             `json:"label,omitempty"`
+	Agent                 string             `json:"agent,omitempty"`
+	Title                 string             `json:"title,omitempty"`
+	TerminalTitle         string             `json:"terminal_title,omitempty"`
+	TerminalTitleStripped string             `json:"terminal_title_stripped,omitempty"`
+	DisplayAgent          string             `json:"display_agent,omitempty"`
+	AgentStatus           string             `json:"agent_status"`
+	Tokens                map[string]string  `json:"tokens,omitempty"`
+	AgentSession          *herdrAgentSession `json:"agent_session,omitempty"`
+	Scroll                *herdrScroll       `json:"scroll,omitempty"`
+	Revision              uint64             `json:"revision"`
 }
 
 type herdrAgentSession struct {
@@ -78,22 +82,24 @@ type herdrScroll struct {
 }
 
 type herdrAgentInfo struct {
-	TerminalID    string             `json:"terminal_id"`
-	Name          string             `json:"name,omitempty"`
-	Agent         string             `json:"agent,omitempty"`
-	Title         string             `json:"title,omitempty"`
-	TerminalTitle string             `json:"terminal_title,omitempty"`
-	AgentStatus   string             `json:"agent_status"`
-	Tokens        map[string]string  `json:"tokens,omitempty"`
-	AgentSession  *herdrAgentSession `json:"agent_session,omitempty"`
-	WorkspaceID   string             `json:"workspace_id"`
-	TabID         string             `json:"tab_id"`
-	PaneID        string             `json:"pane_id"`
-	Focused       bool               `json:"focused"`
-	StateChange   uint64             `json:"state_change_seq"`
-	CompletionSeq uint64             `json:"completion_seq,omitempty"`
-	Cwd           string             `json:"cwd,omitempty"`
-	Revision      uint64             `json:"revision"`
+	TerminalID            string             `json:"terminal_id"`
+	Name                  string             `json:"name,omitempty"`
+	Agent                 string             `json:"agent,omitempty"`
+	Title                 string             `json:"title,omitempty"`
+	TerminalTitle         string             `json:"terminal_title,omitempty"`
+	TerminalTitleStripped string             `json:"terminal_title_stripped,omitempty"`
+	DisplayAgent          string             `json:"display_agent,omitempty"`
+	AgentStatus           string             `json:"agent_status"`
+	Tokens                map[string]string  `json:"tokens,omitempty"`
+	AgentSession          *herdrAgentSession `json:"agent_session,omitempty"`
+	WorkspaceID           string             `json:"workspace_id"`
+	TabID                 string             `json:"tab_id"`
+	PaneID                string             `json:"pane_id"`
+	Focused               bool               `json:"focused"`
+	StateChange           uint64             `json:"state_change_seq"`
+	CompletionSeq         uint64             `json:"completion_seq,omitempty"`
+	Cwd                   string             `json:"cwd,omitempty"`
+	Revision              uint64             `json:"revision"`
 }
 
 type herdrRect struct {
@@ -384,6 +390,7 @@ func (d *Daemon) herdrPaneRecord(sess *Session, st *SessionState, win *WindowSta
 		TerminalTitle: win.Title,
 		AgentStatus:   "unknown",
 	}
+	p.TerminalTitleStripped = herdrStrippedTitle(win.Title)
 	if win.AgentHarness != "" && win.AgentState != AgentStateNone {
 		p.Agent = herdrAgentLabel(win.AgentHarness)
 		p.AgentStatus = herdrStatus(win.AgentState, sess.finishedUnread(win))
@@ -391,8 +398,12 @@ func (d *Daemon) herdrPaneRecord(sess *Session, st *SessionState, win *WindowSta
 	if len(win.AgentMeta) > 0 {
 		p.Tokens = make(map[string]string, len(win.AgentMeta))
 		for _, tok := range win.AgentMeta {
-			if tok.Key == "title" {
+			switch tok.Key {
+			case "title":
 				p.Title = tok.Value
+				continue
+			case "display_agent":
+				p.DisplayAgent = tok.Value
 				continue
 			}
 			p.Tokens[tok.Key] = tok.Value
@@ -425,11 +436,27 @@ func (d *Daemon) herdrPaneRecord(sess *Session, st *SessionState, win *WindowSta
 func herdrAgentFromPane(p herdrPaneInfo, win *WindowState) herdrAgentInfo {
 	return herdrAgentInfo{
 		TerminalID: p.TerminalID, Name: p.Label, Agent: p.Agent, Title: p.Title, TerminalTitle: p.TerminalTitle,
+		TerminalTitleStripped: p.TerminalTitleStripped, DisplayAgent: p.DisplayAgent,
 		AgentStatus: p.AgentStatus, Tokens: p.Tokens, AgentSession: p.AgentSession,
 		WorkspaceID: p.WorkspaceID, TabID: p.TabID, PaneID: p.PaneID, Focused: p.Focused,
 		StateChange: uint64(max(win.AgentStateAt, 0) / int64(time.Millisecond)), CompletionSeq: win.CompletionSeq,
 		Cwd: p.Cwd, Revision: p.Revision,
 	}
+}
+
+const herdrActivityGlyphs = "·✢✳✶✻✽◐◓◑◒"
+
+func herdrStrippedTitle(title string) string {
+	title = strings.TrimSpace(title)
+	first, size := utf8.DecodeRuneInString(title)
+	if title == "" || !(first >= 0x2800 && first <= 0x28ff || strings.ContainsRune(herdrActivityGlyphs, first)) {
+		return title
+	}
+	rest := title[size:]
+	if next, _ := utf8.DecodeRuneInString(rest); rest != "" && !unicode.IsSpace(next) {
+		return title
+	}
+	return strings.TrimSpace(rest)
 }
 
 func herdrLayoutOf(sess *Session, st *SessionState, ws int, panes []herdrPaneInfo) herdrLayout {

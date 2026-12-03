@@ -7,6 +7,32 @@ below. Two of them are **not** caught here; that is written down rather than
 papered over, because a suite whose real coverage is unknown is worse than no
 suite.
 
+## The herdr socket sends display_agent and terminal_title_stripped
+
+`TestHerdrDisplayAgent` (`herdr_display_agent_test.go`) has a pane set its
+title with OSC 2 to a braille spinner, a space and `fix flaky test`, and reads
+`terminal_title` and `terminal_title_stripped` on `pane.get` and
+`agent.list`. A second pane titled `★ prod` must come back unstripped. Then
+`pane.report_metadata` with `display_agent` `Planner` must show
+`display_agent` on both, and `clear_display_agent` must remove the field.
+
+Run on 2026-12-03 on macOS (darwin/arm64). Each control cuts one call site
+from this branch, built into its own binary, and runs the e2e test and
+`go test ./internal/session/ -run TestHerdr`:
+
+| Change | Test | Failure | Verdict |
+| --- | --- | --- | --- |
+| The `herdrMetaText(tokens, "display_agent", ...)` call cut from `herdrMetadata` | `TestHerdrDisplayAgent` (e2e) | `display_agent Planner on the pane: pane.get never showed it` | caught |
+| | `TestHerdrDisplayAgent` (unit) | `display_agent: pane "", agent "", want Planner` | caught |
+| The `p.TerminalTitleStripped = herdrStrippedTitle(win.Title)` line cut from `herdrPaneRecord` | `TestHerdrDisplayAgent` (e2e) | `the spinner title stripped on the pane: pane.get never showed it` | caught |
+| | `TestHerdrStrippedTitle` (unit) | passes: it tests `herdrStrippedTitle` alone | not caught |
+| The `TerminalTitleStripped`, `DisplayAgent` copy cut from `herdrAgentFromPane` | `TestHerdrDisplayAgent` (e2e) | `the spinner title stripped on the agent: agent.list never showed it` | caught |
+| | `TestHerdrDisplayAgent` (unit) | `display_agent: pane "Planner", agent "", want Planner` | caught |
+
+The JSON each step read is `herdr-display-agent` under `TUIOS_E2E_FRAMES`.
+Repeat from `e2e/tui` with
+`TUIOS_E2E=1 TUIOS_E2E_BIN=/path/to/tuios go test -count=1 -run '^TestHerdrDisplayAgent$' -v .`.
+
 ## Rex backend blocks keep their panes
 
 With `setup{ backend = true }`, a Rex split is a tuios pane that Rex shows

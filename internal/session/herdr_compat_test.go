@@ -263,6 +263,81 @@ func TestHerdrMetadataAndNotification(t *testing.T) {
 	}
 }
 
+// TestHerdrDisplayAgent: a display_agent sent with pane.report_metadata (herdr
+// pane set --display-agent) is read back on the pane and its agent, and
+// clear_display_agent or a blank value removes it.
+func TestHerdrDisplayAgent(t *testing.T) {
+	f := newHerdrFixture(t)
+	f.report(t, f.a, "idle", "", "", 1)
+	f.caller = f.a
+	shown := func() (string, string) {
+		t.Helper()
+		st := f.sess.GetState()
+		win := f.window(t, f.a)
+		p := f.d.herdrPaneRecord(f.sess, st, &win, true)
+		return p.DisplayAgent, herdrAgentFromPane(p, &win).DisplayAgent
+	}
+	meta := func(seq uint64, p map[string]any) {
+		t.Helper()
+		p["pane_id"], p["source"], p["seq"] = f.a, "crush", seq
+		if _, e := f.call(t, "pane.report_metadata", p); e != "" {
+			t.Fatal(e)
+		}
+	}
+
+	meta(2, map[string]any{"display_agent": "  Planner  ", "title": "Fix the flaky test"})
+	if pane, agent := shown(); pane != "Planner" || agent != "Planner" {
+		t.Fatalf("display_agent: pane %q, agent %q, want Planner", pane, agent)
+	}
+	if got := agentMetaMap(f.window(t, f.a).AgentMeta, time.Now().UnixNano()); got["title"] != "Fix the flaky test" {
+		t.Fatalf("the title next to display_agent was lost: %v", got)
+	}
+	meta(3, map[string]any{"clear_display_agent": true})
+	if pane, _ := shown(); pane != "" {
+		t.Fatalf("display_agent %q after clear_display_agent", pane)
+	}
+	meta(4, map[string]any{"display_agent": "Reviewer"})
+	meta(5, map[string]any{"display_agent": "   "})
+	if pane, _ := shown(); pane != "" {
+		t.Fatalf("display_agent %q after a blank value", pane)
+	}
+}
+
+// TestHerdrStrippedTitle holds terminal_title_stripped to herdr's own cases
+// (src/terminal/title.rs): one recognised spinner or activity glyph goes,
+// any other leading symbol stays.
+func TestHerdrStrippedTitle(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"\u280b task", "task"},
+		{"\u2733 task", "task"},
+		{"  \u2819   task  ", "task"},
+		{"\u2722 task", "task"},
+		{"\u273b task", "task"},
+		{"\u25d0 task", "task"},
+		{"\u25d3 task", "task"},
+		{"\u25d1 task", "task"},
+		{"\u25d2 task", "task"},
+		{"\u00b7 task", "task"},
+		{"\u280b \u2819 task", "\u2819 task"},
+		{"\u2605task", "\u2605task"},
+		{"\u2605 production", "\u2605 production"},
+		{"\u2728 task", "\u2728 task"},
+		{"\u263c status", "\u263c status"},
+		{"@ task", "@ task"},
+		{"task \u280b detail", "task \u280b detail"},
+		{"[prod] task", "[prod] task"},
+		{"\u280btask", "\u280btask"},
+		{" \u280b \u4fee\u590d\u6807\u9898 ", "\u4fee\u590d\u6807\u9898"},
+		{"  ", ""},
+		{"\u280b   ", ""},
+		{"", ""},
+	} {
+		if got := herdrStrippedTitle(c.in); got != c.want {
+			t.Errorf("herdrStrippedTitle(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // TestHerdrUnknownAgentKeepsItsName: an agent tuios has no harness for
 // (Prime Agent, Command Code) shows under the name it reports.
 func TestHerdrUnknownAgentKeepsItsName(t *testing.T) {

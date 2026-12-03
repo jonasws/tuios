@@ -57,10 +57,12 @@ type herdrParams struct {
 	AgentSessionID *string  `json:"agent_session_id"`
 	ResumeArgv     []string `json:"resume_argv"`
 
-	Title      *string         `json:"title"`
-	ClearTitle bool            `json:"clear_title"`
-	Tokens     json.RawMessage `json:"tokens"`
-	TTLMs      int64           `json:"ttl_ms"`
+	Title             *string         `json:"title"`
+	ClearTitle        bool            `json:"clear_title"`
+	DisplayAgent      *string         `json:"display_agent"`
+	ClearDisplayAgent bool            `json:"clear_display_agent"`
+	Tokens            json.RawMessage `json:"tokens"`
+	TTLMs             int64           `json:"ttl_ms"`
 
 	Body string `json:"body"`
 }
@@ -611,17 +613,8 @@ func (d *Daemon) herdrMetadata(sessName, window string, p herdrParams) (any, str
 			tokens[k] = v
 		}
 	}
-	if p.ClearTitle && p.Title == nil {
-		tokens["title"] = nil
-	}
-	if p.Title != nil {
-		t := strings.TrimSpace(*p.Title)
-		if t == "" {
-			tokens["title"] = nil
-		} else {
-			tokens["title"] = &t
-		}
-	}
+	herdrMetaText(tokens, "title", p.Title, p.ClearTitle)
+	herdrMetaText(tokens, "display_agent", p.DisplayAgent, p.ClearDisplayAgent)
 	if len(tokens) == 0 {
 		return map[string]any{"type": "ok"}, "", ""
 	}
@@ -641,6 +634,20 @@ func (d *Daemon) herdrMetadata(sessName, window string, p herdrParams) (any, str
 		return nil, "report_failed", verr.Message
 	}
 	return map[string]any{"type": "ok"}, "", ""
+}
+
+func herdrMetaText(tokens map[string]*string, key string, v *string, clear bool) {
+	if v == nil {
+		if clear {
+			tokens[key] = nil
+		}
+		return
+	}
+	if t := strings.TrimSpace(*v); t != "" {
+		tokens[key] = &t
+	} else {
+		tokens[key] = nil
+	}
 }
 
 func herdrMetaSource(source string) string {

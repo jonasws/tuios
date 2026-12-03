@@ -445,7 +445,7 @@ The wire is herdr's: one JSON object per connection on one line, `{"id",
 | `pane.report_agent` `state: unknown` | nothing |
 | `pane.report_agent_session` | the conversation id, as `set-agent-session` |
 | `pane.release_agent` | `none` |
-| `pane.report_metadata` | `title` and each token become the pane's [agent metadata](#agent-metadata), filed under source `herdr:<source>`. A `null` token clears the key. A name tuios cannot hold is skipped |
+| `pane.report_metadata` | `title`, `display_agent` and each token become the pane's [agent metadata](#agent-metadata), filed under source `herdr:<source>`. A `null` token clears the key, and `clear_title`, `clear_display_agent` or a blank value clears its field. `display_agent` shows as `display_agent` on the pane and the agent. A name tuios cannot hold is skipped |
 | `notification.show` | a `notification` event from the caller's pane, matched against the harness's [notification rules](#notification-rules) |
 | any other method | see [herdr compatibility](#herdr-compatibility) |
 
@@ -698,9 +698,14 @@ A pane's `agent` is herdr's name for the harness: `claude` for Claude Code,
 workspace show the status of their most urgent pane, in herdr's order:
 `blocked`, `done`, `working`, `idle`, `unknown`. The conversation id that a
 harness reports becomes `agent_session`, with `kind` `path` for a path and `id`
-for anything else. Agent metadata becomes `tokens`, and the `title` token
-becomes `title`. `revision` counts the bytes the pane printed, so it changes
-when the pane prints. `scroll` gives the scrollback rows and the screen rows.
+for anything else. Agent metadata becomes `tokens`, the `title` token
+becomes `title`, and the `display_agent` token becomes `display_agent`.
+`terminal_title` is the title the pane's program set, and
+`terminal_title_stripped` is that title by herdr's rule: without one leading
+braille spinner (U+2800 to U+28FF) or one of `·✢✳✶✻✽◐◓◑◒`, when a space or
+the end follows it. A pane and its agent carry both. `revision` counts the
+bytes the pane printed, so it changes when the pane prints. `scroll` gives
+the scrollback rows and the screen rows.
 
 #### Who may call what
 
